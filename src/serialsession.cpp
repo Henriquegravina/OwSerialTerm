@@ -1,0 +1,132 @@
+#include "serialsession.h"
+
+SerialSession::SerialSession(QObject *parent) : QObject(parent)
+{
+    m_retry.setInterval(1000);
+    connect(&m_retry, &QTimer::timeout, this, [this] {
+        if (openPort()) {
+            m_retry.stop();
+            setState(State::Open);
+        }
+    });
+    connect(&m_port, &QSerialPort::readyRead, this, [this] {
+        const QByteArray data = m_port.readAll();
+        if (data.isEmpty())
+            return;
+        m_history += data;
+        // Trim in blocks to avoid moving the buffer on every read.
+        if (m_history.size() > kHistoryBytes + kHistoryBytes / 4) {
+            const qsizetype drop = m_history.size() - kHistoryBytes;
+            m_history.remove(0, drop);
+            m_historyStart += drop;
+        }
+        emit received(data);
+    });
+    connect(&m_port, &QSerialPort::errorOccurred, this, &SerialSession::handleError);
+}
+
+bool SerialSession::open(const SerialSettings &settings)
+{
+    close();
+    m_settings = settings;
+    if (!openPort())
+        return false;
+    setState(State::Open);
+    return true;
+}
+
+bool SerialSession::openPort()
+{
+    m_port.setPortName(m_settings.port);
+    m_port.setBaudRate(m_settings.baud);
+    m_port.setDataBits(m_settings.dataBits);
+    m_port.setParity(m_settings.parity);
+    m_port.setStopBits(m_settings.stopBits);
+    m_port.setFlowControl(m_settings.flow);
+    m_port.clearError();
+    if (!m_port.open(QIODevice::ReadWrite)) {
+        m_error = m_port.errorString();
+        return false;
+    }
+    m_error.clear();
+    return true;
+}
+
+void SerialSession::close()
+{
+    m_retry.stop();
+    if (m_port.isOpen())
+        m_port.close();
+    setState(State::Closed);
+}
+
+bool SerialSession::write(const QByteArray &data, Origin origin)
+{
+    if (!isOpen() || data.isEmpty())
+        return false;
+    // Announce before writing so the echo is expected when it arrives.
+    emit sent(data, origin);
+    if (m_port.write(data) != data.size()) {
+        m_error = m_port.errorString();
+        return false;
+    }
+    return true;
+}
+
+void SerialSession::setAutoReconnect(bool on)
+{
+    m_autoReconnect = on;
+    if (!on && m_state == State::Reconnecting)
+        close();
+}
+
+void SerialSession::setDtr(bool on)
+{
+    if (isOpen())
+        m_port.setDataTerminalReady(on);
+}
+
+void SerialSession::setRts(bool on)
+{
+    if (isOpen() && m_settings.flow != QSerialPort::HardwareControl)
+        m_port.setRequestToSend(on);
+}
+
+void SerialSession::sendBreak()
+{
+    if (!isOpen() || !m_port.setBreakEnabled(true))
+        return;
+    QTimer::singleShot(250, this, [this] {
+        if (isOpen())
+            m_port.setBreakEnabled(false);
+    });
+}
+
+QByteArray SerialSession::history(qint64 from, qint64 maxBytes) const
+{
+    from = qBound(historyStart(), from, historyEnd());
+    return m_history.mid(from - m_historyStart, maxBytes);
+}
+
+void SerialSession::setState(State state)
+{
+    if (m_state == state)
+        return;
+    m_state = state;
+    emit stateChanged();
+}
+
+void SerialSession::handleError(QSerialPort::SerialPortError error)
+{
+    // Other errors (unsupported ioctl, open failures) are reported by their callers.
+    if (error != QSerialPort::ResourceError || m_state != State::Open)
+        return;
+    m_error = m_port.errorString();
+    m_port.close();
+    if (m_autoReconnect) {
+        m_retry.start();
+        setState(State::Reconnecting);
+    } else {
+        setState(State::Closed);
+    }
+}
