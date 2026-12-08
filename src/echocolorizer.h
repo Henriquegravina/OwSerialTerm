@@ -29,6 +29,8 @@ public:
     QByteArray sent(const QByteArray &data, Origin origin, qint64 nowMs);
     // Process bytes received from the device. Returns bytes to display.
     QByteArray received(const QByteArray &data, qint64 nowMs);
+    // A line of our own on screen, in the colour of the source.
+    QByteArray notice(const QByteArray &text, Origin origin);
     void reset();
 
 private:

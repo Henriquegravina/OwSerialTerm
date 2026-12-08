@@ -2,6 +2,7 @@
 #include "echocolorizer.h"
 
 #include <QSerialPort>
+#include <QSerialPortInfo>
 #include <QTimer>
 
 struct SerialSettings {
@@ -35,9 +36,15 @@ public:
     QString errorString() const { return m_error; }
     void setAutoReconnect(bool on);
 
-    void setDtr(bool on);
-    void setRts(bool on);
-    void sendBreak();
+    // Ports backed by hardware, USB adapters first.
+    static QList<QSerialPortInfo> usablePorts();
+
+    bool setDtr(bool on);
+    bool setRts(bool on);
+    bool setBreak(bool on);
+    bool sendBreak();
+    bool dtr() const { return m_dtr; }
+    bool rts() const { return m_rts; }
 
     qint64 historyStart() const { return m_historyStart; }
     qint64 historyEnd() const { return m_historyStart + m_history.size(); }
@@ -47,6 +54,7 @@ signals:
     void received(const QByteArray &data);
     void sent(const QByteArray &data, Origin origin);
     void stateChanged();
+    void pinsChanged();
 
 private:
     bool openPort();
@@ -59,6 +67,8 @@ private:
     State m_state = State::Closed;
     QString m_error;
     bool m_autoReconnect = true;
+    bool m_dtr = false;
+    bool m_rts = false;
     QByteArray m_history;
     qint64 m_historyStart = 0;
 };

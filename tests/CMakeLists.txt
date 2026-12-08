@@ -4,6 +4,10 @@ add_executable(test_colorizer test_colorizer.cpp)
 target_link_libraries(test_colorizer PRIVATE owserial_core Qt6::Test)
 add_test(NAME colorizer COMMAND test_colorizer)
 
+add_executable(test_signalsequence test_signalsequence.cpp)
+target_link_libraries(test_signalsequence PRIVATE owserial_core Qt6::Test)
+add_test(NAME signalsequence COMMAND test_signalsequence)
+
 add_executable(test_endtoend test_endtoend.cpp)
 target_link_libraries(test_endtoend PRIVATE owserial_core Qt6::Test util)
 target_compile_definitions(test_endtoend PRIVATE OWSTERM_PATH="$<TARGET_FILE:owsterm>")

@@ -4,6 +4,6 @@ Name=OwSerialTerm
 Comment=Serial terminal shared between you and an AI
 Comment[pt_BR]=Terminal serial compartilhado entre você e uma IA
 Exec=owserialterm
-Icon=utilities-terminal
+Icon=owserialterm
 Categories=Utility;Development;Electronics;
 Terminal=false

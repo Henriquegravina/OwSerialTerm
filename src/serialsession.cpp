@@ -49,6 +49,8 @@ bool SerialSession::openPort()
         return false;
     }
     m_error.clear();
+    // The driver asserts both lines when the port is opened.
+    m_dtr = m_rts = true;
     return true;
 }
 
@@ -80,26 +82,49 @@ void SerialSession::setAutoReconnect(bool on)
         close();
 }
 
-void SerialSession::setDtr(bool on)
+QList<QSerialPortInfo> SerialSession::usablePorts()
 {
-    if (isOpen())
-        m_port.setDataTerminalReady(on);
+    QList<QSerialPortInfo> usb, other;
+    const QList<QSerialPortInfo> all = QSerialPortInfo::availablePorts();
+    for (const QSerialPortInfo &info : all) {
+        // Hide the placeholder ttyS* entries that have no hardware behind them.
+        if (info.hasVendorIdentifier())
+            usb << info;
+        else if (!info.portName().startsWith(QLatin1String("ttyS")))
+            other << info;
+    }
+    return usb + other;
 }
 
-void SerialSession::setRts(bool on)
+bool SerialSession::setDtr(bool on)
 {
-    if (isOpen() && m_settings.flow != QSerialPort::HardwareControl)
-        m_port.setRequestToSend(on);
+    const bool ok = isOpen() && m_port.setDataTerminalReady(on);
+    if (ok)
+        m_dtr = on;
+    emit pinsChanged(); // also restores the interface after a failure
+    return ok;
 }
 
-void SerialSession::sendBreak()
+bool SerialSession::setRts(bool on)
 {
-    if (!isOpen() || !m_port.setBreakEnabled(true))
-        return;
-    QTimer::singleShot(250, this, [this] {
-        if (isOpen())
-            m_port.setBreakEnabled(false);
-    });
+    const bool ok = isOpen() && m_settings.flow != QSerialPort::HardwareControl && m_port.setRequestToSend(on);
+    if (ok)
+        m_rts = on;
+    emit pinsChanged();
+    return ok;
+}
+
+bool SerialSession::setBreak(bool on)
+{
+    return isOpen() && m_port.setBreakEnabled(on);
+}
+
+bool SerialSession::sendBreak()
+{
+    if (!setBreak(true))
+        return false;
+    QTimer::singleShot(250, this, [this] { setBreak(false); });
+    return true;
 }
 
 QByteArray SerialSession::history(qint64 from, qint64 maxBytes) const

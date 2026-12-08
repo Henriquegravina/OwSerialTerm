@@ -110,6 +110,19 @@ QByteArray EchoColorizer::sent(const QByteArray &data, Origin origin, qint64 now
     return {};
 }
 
+QByteArray EchoColorizer::notice(const QByteArray &text, Origin origin)
+{
+    QByteArray line;
+    paint(line, origin);
+    line += text;
+    unpaint(line);
+    line = "\r\n" + line + "\r\n";
+    if (m_state == State::Ground)
+        return line;
+    m_deferredLocal += line;
+    return {};
+}
+
 QByteArray EchoColorizer::localEcho(const QByteArray &data, Origin origin)
 {
     QByteArray out;

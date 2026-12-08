@@ -3,6 +3,7 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QIcon>
 #include <QCommandLineParser>
 
 int main(int argc, char **argv)
@@ -12,6 +13,7 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral("OwSerialTerm"));
     app.setApplicationVersion(QStringLiteral(OWSERIAL_VERSION));
     app.setDesktopFileName(QStringLiteral("owserialterm"));
+    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("owserialterm"), QIcon(QStringLiteral(":/owserialterm.png"))));
 
     i18n::install(app);
 

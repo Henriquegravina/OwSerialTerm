@@ -2,7 +2,6 @@
 #include "helpdialog.h"
 #include "i18n.h"
 #include "terminalview.h"
-#include "textutil.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -101,6 +100,12 @@ MainWindow::MainWindow(QWidget *parent)
         m_terminal->display(m_colorizer.received(shown, m_clock.elapsed()));
     });
     connect(m_session, &SerialSession::stateChanged, this, &MainWindow::updateState);
+    connect(m_session, &SerialSession::pinsChanged, this, &MainWindow::updatePins);
+    m_server->setSettingsProvider([this] { return currentSettings(); });
+    connect(m_server, &ControlServer::remoteControl, this, [this](const QString &text) {
+        m_terminal->display(m_colorizer.notice("[" + text.toUtf8() + "]", Origin::Remote));
+        statusBar()->showMessage(text, 4000);
+    });
     connect(m_server, &ControlServer::pendingChanged, this, &MainWindow::updateApproval);
     connect(m_server, &ControlServer::remoteActivity, this, [this](const QString &text) {
         statusBar()->showMessage(text, 4000);
@@ -186,10 +191,10 @@ void MainWindow::buildToolBars()
     view->setMovable(false);
 
     m_access = combo({{tr("Free"), int(ControlServer::Access::Free)},
-                      {tr("Confirm each send"), int(ControlServer::Access::Confirm)},
+                      {tr("Confirm each action"), int(ControlServer::Access::Confirm)},
                       {tr("Blocked"), int(ControlServer::Access::Blocked)}});
     selectData(m_access, int(ControlServer::Access::Confirm));
-    m_access->setToolTip(tr("Controls what the AI and other programs may send. Reading is always allowed."));
+    m_access->setToolTip(tr("Controls what the AI and other programs may send or change in the connection. Reading is always allowed."));
     connect(m_access, &QComboBox::currentIndexChanged, this, [this] {
         m_server->setAccess(ControlServer::Access(m_access->currentData().toInt()));
     });
@@ -209,7 +214,7 @@ void MainWindow::buildToolBars()
         m_terminal->setColorScheme(name);
     });
 
-    view->addWidget(new QLabel(tr(" AI sending ")));
+    view->addWidget(new QLabel(tr(" AI access ")));
     view->addWidget(m_access);
     view->addWidget(new QLabel(tr("  Echo ")));
     view->addWidget(m_echo);
@@ -350,12 +355,7 @@ void MainWindow::updateApproval()
         m_approval->hide();
         return;
     }
-    // Show the whole payload (up to a limit): the user approves exactly what is sent.
-    QString payload = textutil::visible(request->payload());
-    constexpr int kShown = 600;
-    if (payload.size() > kShown)
-        payload = payload.left(kShown) + tr("… (%1 bytes in total)").arg(request->payload().size());
-    QString text = tr("%1 wants to send:  %2").arg(request->source(), payload);
+    QString text = request->description();
     if (m_server->pendingCount() > 1)
         text += tr("\n(+%1 queued)").arg(m_server->pendingCount() - 1);
     m_approvalText->setText(text);
@@ -372,13 +372,9 @@ void MainWindow::refreshPorts()
 {
     const QString current = m_port->currentText();
     m_port->clear();
-    QStringList usb, other;
-    for (const QSerialPortInfo &info : QSerialPortInfo::availablePorts()) {
-        // Hide the placeholder ttyS* entries that have no hardware behind them.
-        if (info.hasVendorIdentifier() || !info.portName().startsWith(QLatin1String("ttyS")))
-            (info.hasVendorIdentifier() ? usb : other) << info.systemLocation();
-    }
-    m_port->addItems(usb + other);
+    const QList<QSerialPortInfo> ports = SerialSession::usablePorts();
+    for (const QSerialPortInfo &info : ports)
+        m_port->addItem(info.systemLocation());
     for (int i = 0; i < m_port->count(); ++i) {
         const QSerialPortInfo info(m_port->itemText(i).section('/', -1));
         m_port->setItemData(i, QStringLiteral("%1 %2").arg(info.manufacturer(), info.description()).trimmed(), Qt::ToolTipRole);
@@ -419,7 +415,6 @@ void MainWindow::toggleConnection()
         statusBar()->showMessage(tr("Choose the port and the baud rate."), 4000);
         return;
     }
-    m_colorizer.reset();
     if (!m_session->open(s)) {
         statusBar()->showMessage(
             tr("Could not open %1: %2").arg(s.port, m_session->errorString()), 8000);
@@ -437,11 +432,19 @@ void MainWindow::updateState()
         w->setEnabled(closed);
     m_dtr->setEnabled(open);
     m_rts->setEnabled(open);
-    if (open) {
-        // The driver asserts both lines when the port is opened.
-        m_dtr->setChecked(true);
-        m_rts->setChecked(true);
+    if (!closed) {
+        // The connection may have been opened by a client: show its settings.
+        const SerialSettings &s = m_session->settings();
+        m_port->setCurrentText(s.port);
+        m_baud->setCurrentText(QString::number(s.baud));
+        selectData(m_dataBits, int(s.dataBits));
+        selectData(m_parity, int(s.parity));
+        selectData(m_stopBits, int(s.stopBits));
+        selectData(m_flow, int(s.flow));
     }
+    if (open)
+        m_colorizer.reset();
+    updatePins();
     const QString port = m_session->settings().port;
     if (open)
         m_status->setText(tr("Connected to %1 @ %2").arg(port).arg(m_session->settings().baud));
@@ -457,6 +460,12 @@ void MainWindow::updateLegend()
                                      "<span style='color:%3'>■ %4</span>&nbsp;")
                           .arg(m_colorizer.color(Origin::User).name(), tr("You").toHtmlEscaped(),
                                m_colorizer.color(Origin::Remote).name(), tr("AI / others").toHtmlEscaped()));
+}
+
+void MainWindow::updatePins()
+{
+    m_dtr->setChecked(m_session->isOpen() && m_session->dtr());
+    m_rts->setChecked(m_session->isOpen() && m_session->rts());
 }
 
 QByteArray MainWindow::eol() const

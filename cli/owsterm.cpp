@@ -53,6 +53,33 @@ QJsonObject property(const char *type, const QString &description)
     return {{"type", type}, {"description", description}};
 }
 
+QJsonObject choice(const QString &description, const QJsonArray &values)
+{
+    QJsonObject o = property("string", description);
+    o["enum"] = values;
+    return o;
+}
+
+QJsonObject format()
+{
+    return choice("'text' (default) removes terminal control sequences. 'hex' returns the raw bytes as pairs such as "
+                  "\"fe fe e0 94 fb fd\", for binary protocols; regular expressions then match that form.",
+                  {"text", "hex"});
+}
+
+QJsonObject steps()
+{
+    const QJsonObject properties{{"dtr", property("boolean", "New state of DTR.")},
+                                 {"rts", property("boolean", "New state of RTS.")},
+                                 {"break", property("boolean", "true sends a BREAK.")},
+                                 {"break_ms", property("integer", "Length of the BREAK (default 250, max 5000).")},
+                                 {"delay_ms", property("integer", "Wait after this step (max 5000).")}};
+    QJsonObject o = property("array", "Timed steps run in order under a single approval, at most 32 and 30 s in "
+                                      "total. Use instead of dtr, rts and break.");
+    o["items"] = QJsonObject{{"type", "object"}, {"properties", properties}};
+    return o;
+}
+
 QJsonObject tool(const QString &name, const QString &description, const QJsonObject &properties,
                  const QJsonArray &required = {})
 {
@@ -68,9 +95,34 @@ QJsonArray toolList()
     ending["enum"] = QJsonArray{"default", "none", "cr", "lf", "crlf"};
     return {
         tool("serial_status",
-             "State of the serial port shared with the user in OwSerialTerm: connection, port, baud rate, whether you "
-             "may send (free, confirm or blocked) and the current output cursor.",
+             "State of the serial port shared with the user in OwSerialTerm: connection, port, settings, DTR and RTS, "
+             "your permission (send_access: free, confirm or blocked) and the current output cursor.",
              {}),
+        tool("serial_ports",
+             "List the serial ports of the computer and the one selected in OwSerialTerm.",
+             {}),
+        tool("serial_connect",
+             "Open a serial port in OwSerialTerm, or reopen it with other settings. What you omit keeps the value "
+             "shown in the app. Opening a port toggles DTR/RTS and may reset the device. In 'confirm' mode the user "
+             "must approve it; if denied or blocked, do not retry, ask them.",
+             {{"port", property("string", "Port from serial_ports, e.g. \"/dev/ttyUSB0\".")},
+              {"baud", property("integer", "Baud rate.")},
+              {"data_bits", property("integer", "5 to 8.")},
+              {"parity", choice("Parity.", {"none", "even", "odd", "mark", "space"})},
+              {"stop_bits", choice("Stop bits.", {"1", "1.5", "2"})},
+              {"flow", choice("Flow control.", {"none", "rtscts", "xonxoff"})}}),
+        tool("serial_disconnect",
+             "Close the serial port. Subject to the same permission as serial_connect.",
+             {}),
+        tool("serial_signals",
+             "Set the DTR and RTS lines or send a BREAK on the open port, once or as a timed sequence (reset, "
+             "bootloader entry). If a step fails or the user blocks you, the lines return to their previous state. "
+             "Subject to the same permission as serial_connect.",
+             {{"dtr", property("boolean", "New state of DTR.")},
+              {"rts", property("boolean", "New state of RTS.")},
+              {"break", property("boolean", "true sends a BREAK.")},
+              {"break_ms", property("integer", "Length of the BREAK (default 250, max 5000).")},
+              {"sequence", steps()}}),
         tool("serial_send",
              "Send data to the serial device and return the output it produces. The user sees everything you send, in "
              "a different colour, and may be typing in the same session. In 'confirm' mode the user must approve each "
@@ -82,20 +134,53 @@ QJsonArray toolList()
               {"line_ending", ending},
               {"expect", property("string", "Regular expression to wait for in the output, such as a shell prompt.")},
               {"timeout_ms", property("integer", "Longest wait for output (default 3000, max 120000; 0 does not wait).")},
-              {"idle_ms", property("integer", "Without expect: return after the output is quiet this long (default 500).")}}),
+              {"idle_ms", property("integer", "Without expect: return after the output is quiet this long (default 500).")},
+              {"format", format()}}),
         tool("serial_read",
-             "Read text received from the serial device, with terminal control sequences removed. Pass the cursor from "
-             "a previous result to get only newer output; omit it to get the latest output.",
+             "Read what the serial device sent, as text or in hexadecimal. Pass the cursor from a previous result to "
+             "get only newer output; omit it to get the latest output.",
              {{"cursor", property("integer", "Position returned by an earlier call.")},
-              {"max_bytes", property("integer", "Maximum bytes to read (default 4096, max 65536).")}}),
+              {"max_bytes", property("integer", "Maximum bytes to read (default 4096, max 65536; 16384 in hex).")},
+              {"format", format()}}),
         tool("serial_wait",
              "Wait until the serial output matches a regular expression, without sending anything. Useful for boot "
              "messages or after asking the user to reset the device.",
              {{"pattern", property("string", "Regular expression to wait for.")},
               {"cursor", property("integer", "Search from this position (default: only new output).")},
-              {"timeout_ms", property("integer", "Longest wait (default 10000, max 120000).")}},
+              {"timeout_ms", property("integer", "Longest wait (default 10000, max 120000).")},
+              {"format", format()}},
              {"pattern"}),
     };
+}
+
+// "dtr=off,rts=on,wait=100; rts=off" -> steps. Returns false on a syntax error.
+bool parseSequence(const QString &text, QJsonArray &sequence)
+{
+    const QStringList parts = text.split(';', Qt::SkipEmptyParts);
+    for (const QString &part : parts) {
+        QJsonObject step;
+        const QStringList items = part.split(',', Qt::SkipEmptyParts);
+        for (const QString &item : items) {
+            const QString name = item.section('=', 0, 0).trimmed();
+            const QString value = item.section('=', 1).trimmed();
+            bool number = false;
+            const int ms = value.toInt(&number);
+            if ((name == "dtr" || name == "rts") && (value == "on" || value == "off")) {
+                step[name] = value == "on";
+            } else if (name == "break" && (value.isEmpty() || number)) {
+                step["break"] = true;
+                if (number)
+                    step["break_ms"] = ms;
+            } else if (name == "wait" && number) {
+                step["delay_ms"] = ms;
+            } else {
+                return false;
+            }
+        }
+        if (!step.isEmpty())
+            sequence.append(step);
+    }
+    return !sequence.isEmpty();
 }
 
 class McpServer : public QObject
@@ -223,6 +308,10 @@ int main(int argc, char **argv)
         "Interacts with the serial port open in OwSerialTerm.\n\n"
         "Commands:\n"
         "  status              connection state\n"
+        "  ports               list serial ports\n"
+        "  connect [port]      open a port\n"
+        "  disconnect          close the port\n"
+        "  signals             set DTR and RTS or send BREAK\n"
         "  send <text>         send text and show the answer\n"
         "  read                show recent output\n"
         "  wait <regex>        wait until the output matches the expression\n"
@@ -237,7 +326,18 @@ int main(int argc, char **argv)
     const QCommandLineOption expect("expect", QCoreApplication::translate("owsterm", "send: wait for this expression in the answer."), "regex");
     const QCommandLineOption timeout("timeout", QCoreApplication::translate("owsterm", "Longest wait in ms."), "ms");
     const QCommandLineOption json("json", QCoreApplication::translate("owsterm", "Show the full answer as JSON."));
-    parser.addOptions({hex, eol, expect, timeout, json});
+    const QCommandLineOption baud("baud", QCoreApplication::translate("owsterm", "connect: baud rate."), "baud");
+    const QCommandLineOption dataBits("data-bits", QCoreApplication::translate("owsterm", "connect: 5 to 8."), "n");
+    const QCommandLineOption parity("parity", QCoreApplication::translate("owsterm", "connect: none, even, odd, mark or space."), "p");
+    const QCommandLineOption stopBits("stop-bits", QCoreApplication::translate("owsterm", "connect: 1, 1.5 or 2."), "n");
+    const QCommandLineOption flow("flow", QCoreApplication::translate("owsterm", "connect: none, rtscts or xonxoff."), "f");
+    const QCommandLineOption dtr("dtr", QCoreApplication::translate("owsterm", "signals: on or off."), "on|off");
+    const QCommandLineOption rts("rts", QCoreApplication::translate("owsterm", "signals: on or off."), "on|off");
+    const QCommandLineOption sendBreak("break", QCoreApplication::translate("owsterm", "signals: send a BREAK."));
+    const QCommandLineOption hexOutput("hex-output", QCoreApplication::translate("owsterm", "send, read, wait: show the received bytes in hexadecimal."));
+    const QCommandLineOption sequence("sequence", QCoreApplication::translate("owsterm", "signals: timed steps, e.g. \"dtr=off,rts=on,wait=100; rts=off\"."), "steps");
+    parser.addOptions({hex, eol, expect, timeout, json, baud, dataBits, parity, stopBits, flow, dtr, rts, sendBreak,
+                       hexOutput, sequence});
     parser.process(app);
 
     const QStringList args = parser.positionalArguments();
@@ -250,8 +350,42 @@ int main(int argc, char **argv)
 
     QJsonObject body{{"cmd", command}, {"source", "owsterm"}};
     const bool needsArgument = command == "send" || command == "wait";
-    if ((!needsArgument && command != "status" && command != "read") || args.size() != (needsArgument ? 2 : 1))
+    const QStringList commands{"status", "ports", "connect", "disconnect", "signals", "send", "read", "wait"};
+    const qsizetype most = needsArgument || command == "connect" ? 2 : 1;
+    if (!commands.contains(command) || args.size() > most || args.size() < (needsArgument ? 2 : 1))
         parser.showHelp(2);
+    if (command == "connect") {
+        if (args.size() > 1)
+            body["port"] = args.at(1);
+        // Invalid numbers become 0, which the application rejects.
+        if (parser.isSet(baud))
+            body["baud"] = parser.value(baud).toInt();
+        if (parser.isSet(dataBits))
+            body["data_bits"] = parser.value(dataBits).toInt();
+        if (parser.isSet(parity))
+            body["parity"] = parser.value(parity);
+        if (parser.isSet(stopBits))
+            body["stop_bits"] = parser.value(stopBits);
+        if (parser.isSet(flow))
+            body["flow"] = parser.value(flow);
+    } else if (command == "signals") {
+        for (const QCommandLineOption *pin : {&dtr, &rts}) {
+            if (!parser.isSet(*pin))
+                continue;
+            const QString value = parser.value(*pin);
+            if (value != "on" && value != "off")
+                parser.showHelp(2);
+            body[pin->names().first()] = value == "on";
+        }
+        if (parser.isSet(sendBreak))
+            body["break"] = true;
+        if (parser.isSet(sequence)) {
+            QJsonArray list;
+            if (!parseSequence(parser.value(sequence), list))
+                parser.showHelp(2);
+            body["sequence"] = list;
+        }
+    }
     if (command == "send") {
         body[parser.isSet(hex) ? "hex" : "text"] = args.at(1);
         if (parser.isSet(eol))
@@ -261,15 +395,20 @@ int main(int argc, char **argv)
     } else if (command == "wait") {
         body["pattern"] = args.at(1);
     }
+    if (parser.isSet(hexOutput))
+        body["format"] = "hex";
     if (parser.isSet(timeout))
         body["timeout_ms"] = parser.value(timeout).toInt();
 
     request(body, &app, [&](const QJsonObject &reply) {
         const bool ok = reply.value("ok").toBool();
-        if (parser.isSet(json) || (ok && command == "status")) {
+        const bool text = command == "send" || command == "read" || command == "wait";
+        if (parser.isSet(json) || (ok && !text)) {
             std::fputs(QJsonDocument(reply).toJson().constData(), stdout);
         } else if (ok) {
             std::fputs(reply.value("output").toString().toUtf8().constData(), stdout);
+            if (parser.isSet(hexOutput))
+                std::fputc('\n', stdout);
         } else {
             std::fprintf(stderr, "owsterm: %s\n", reply.value("error").toString().toUtf8().constData());
         }

@@ -38,6 +38,7 @@ private:
     void toggleConnection();
     SerialSettings currentSettings() const;
     void updateState();
+    void updatePins();
     void updateApproval();
     void updateLegend();
     void typed(const char *data, int size);

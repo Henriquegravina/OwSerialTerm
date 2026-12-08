@@ -176,7 +176,7 @@ private slots:
         QCOMPARE(init["result"].toObject()["serverInfo"].toObject()["name"].toString(), "owserial");
         p->write(R"({"jsonrpc":"2.0","method":"notifications/initialized"})" "\n");
         auto list = roundTrip(R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})");
-        QCOMPARE(list["result"].toObject()["tools"].toArray().size(), 4);
+        QCOMPARE(list["result"].toObject()["tools"].toArray().size(), 8);
         auto sent = roundTrip(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"serial_send","arguments":{"text":"from-ai"}}})");
         QVERIFY(!sent["result"].toObject()["isError"].toBool());
         QVERIFY(sent["result"].toObject()["content"].toArray()[0].toObject()["text"].toString().contains("you said: from-ai"));
@@ -191,6 +191,149 @@ private slots:
         p->closeWriteChannel();
         QVERIFY(finished(*p));
     }
+    void remoteControlsConnection()
+    {
+        access(ControlServer::Access::Free);
+        SerialSession *session = m_window->session();
+        auto run = [&](const QStringList &args) {
+            auto p = owsterm(args);
+            if (!finished(*p))
+                return std::pair(-1, QByteArray());
+            return std::pair(p->exitCode(), p->readAllStandardOutput() + p->readAllStandardError());
+        };
+        auto [code, out] = run({"ports"});
+        QCOMPARE(code, 0);
+        QVERIFY2(out.contains(m_port.toUtf8()), out.constData());
+
+        QCOMPARE(run({"disconnect"}).first, 0);
+        QVERIFY(!session->isOpen());
+        QTRY_VERIFY(screen().contains("[owsterm ")); // notice, in any language
+
+        // The port selected by the user may be reopened with other settings.
+        QCOMPARE(run({"connect", "--baud", "9600", "--parity", "even"}).first, 0);
+        QVERIFY(session->isOpen());
+        QCOMPARE(session->settings().baud, 9600);
+        QCOMPARE(session->settings().parity, QSerialPort::EvenParity);
+        QCOMPARE(run({"send", "again"}).first, 0);
+        QVERIFY(m_fromHost.endsWith("again\r"));
+
+        // Anything else that is not a serial port is refused, as are bad values.
+        for (const QStringList &args : {QStringList{"connect", "/dev/null"}, QStringList{"connect", "/dev/pts/ptmx"},
+                                        QStringList{"connect", "--baud", "abc"}, QStringList{"connect", "--flow", "x"},
+                                        QStringList{"signals"}}) {
+            QCOMPARE(run(args).first, 1);
+            QVERIFY(session->isOpen());
+            QCOMPARE(session->settings().port, m_port);
+        }
+        QCOMPARE(run({"connect", "--baud", "115200", "--parity", "none"}).first, 0);
+    }
+    void binaryDataInHex()
+    {
+        access(ControlServer::Access::Free);
+        // The device echoes the bytes, including ones that are not text.
+        auto p = owsterm({"send", "--hex", "fe fe 00 1b ff fd", "--hex-output", "--expect", "FF FD", "--json"});
+        QVERIFY(finished(*p));
+        QCOMPARE(p->exitCode(), 0);
+        const QJsonObject sent = QJsonDocument::fromJson(p->readAllStandardOutput()).object();
+        QCOMPARE(sent["output"].toString(), "fe fe 00 1b ff fd");
+        QCOMPARE(sent["bytes"].toInt(), 6);
+
+        auto read = owsterm({"read", "--hex-output"});
+        QVERIFY(finished(*read));
+        QVERIFY(read->readAllStandardOutput().endsWith("fe fe 00 1b ff fd\n"));
+
+        auto wait = owsterm({"wait", "aa bb", "--hex-output", "--timeout", "5000"});
+        QTest::qWait(300);
+        deviceWrite(QByteArray::fromHex("aabb"));
+        QVERIFY(finished(*wait));
+        QCOMPARE(wait->exitCode(), 0);
+        QCOMPARE(wait->readAllStandardOutput(), QByteArray("aa bb\n"));
+        deviceWrite("\x1b\\\r\n"); // end the escape sequence started above
+    }
+    void sequencesAreValidatedAndApprovedOnce()
+    {
+        access(ControlServer::Access::Free);
+        for (const char *bad : {"wait=100", "dtr=on,wait=9000",
+                                "dtr=on,wait=5000;dtr=on,wait=5000;dtr=on,wait=5000;dtr=on,wait=5000;"
+                                "dtr=on,wait=5000;dtr=on,wait=5000;dtr=on,wait=5000"}) {
+            auto p = owsterm({"signals", "--sequence", bad});
+            QVERIFY(finished(*p));
+            QCOMPARE(p->exitCode(), 1);
+        }
+        auto syntax = owsterm({"signals", "--sequence", "dtr=maybe"});
+        QVERIFY(finished(*syntax));
+        QCOMPARE(syntax->exitCode(), 2);
+
+        access(ControlServer::Access::Confirm);
+        auto asked = owsterm({"signals", "--sequence", "dtr=off,rts=on,wait=100; rts=off,break=20"});
+        QTRY_VERIFY(m_window->server()->pendingRequest());
+        const QString text = m_window->server()->pendingRequest()->description();
+        for (const char *part : {"DTR = 0", "RTS = 1", "100 ms", "RTS = 0", "20 ms"})
+            QVERIFY2(text.contains(part), qPrintable(text));
+        QCOMPARE(m_window->server()->pendingCount(), 1);
+        m_window->server()->resolve(m_window->server()->pendingRequest(), false);
+        QVERIFY(finished(*asked));
+        QCOMPARE(asked->exitCode(), 1);
+    }
+    void lineEndingsAndBreak()
+    {
+        access(ControlServer::Access::Free);
+        const std::pair<const char *, QByteArray> endings[] = {
+            {"default", "\r"}, {"cr", "\r"}, {"lf", "\n"}, {"crlf", "\r\n"}, {"none", ""}};
+        for (const auto &[name, bytes] : endings) {
+            m_fromHost.clear();
+            auto p = owsterm({"send", "--eol", name, "--timeout", "300", "eol"});
+            QVERIFY(finished(*p));
+            QCOMPARE(p->exitCode(), 0);
+            QTRY_COMPARE(m_fromHost, "eol" + bytes);
+        }
+        auto invalid = owsterm({"send", "--eol", "tab", "eol"});
+        QVERIFY(finished(*invalid));
+        QCOMPARE(invalid->exitCode(), 1);
+        auto brk = owsterm({"signals", "--break"});
+        QVERIFY(finished(*brk));
+        QVERIFY2(brk->exitCode() == 0, brk->readAllStandardError().constData());
+        deviceWrite("\r\n");
+        m_line.clear();
+    }
+    void optionsGoBeforeDoubleDash()
+    {
+        auto right = owsterm({"wait", "--timeout", "100", "--", "--- missing"});
+        QVERIFY(finished(*right));
+        QCOMPARE(right->exitCode(), 3);
+        auto wrong = owsterm({"wait", "--", "--- missing", "--timeout", "100"});
+        QVERIFY(finished(*wrong));
+        QCOMPARE(wrong->exitCode(), 2);
+    }
+    void controlNeedsPermission()
+    {
+        SerialSession *session = m_window->session();
+        for (const QStringList &args : {QStringList{"disconnect"}, QStringList{"connect", "--baud", "300"},
+                                        QStringList{"signals", "--dtr", "off"}}) {
+            access(ControlServer::Access::Blocked);
+            auto blocked = owsterm(args);
+            QVERIFY(finished(*blocked));
+            QCOMPARE(blocked->exitCode(), 1);
+
+            access(ControlServer::Access::Confirm);
+            auto asked = owsterm(args);
+            QTRY_VERIFY(m_window->server()->pendingRequest());
+            QVERIFY(m_window->server()->pendingRequest()->description().contains(m_port));
+            m_window->server()->resolve(m_window->server()->pendingRequest(), false);
+            QVERIFY(finished(*asked));
+            QCOMPARE(asked->exitCode(), 1);
+            QVERIFY(session->isOpen());
+            QVERIFY(session->dtr());
+            QCOMPARE(session->settings().baud, 115200);
+        }
+        auto allowed = owsterm({"disconnect"});
+        QTRY_VERIFY(m_window->server()->pendingRequest());
+        m_window->server()->resolve(m_window->server()->pendingRequest(), true);
+        QVERIFY(finished(*allowed));
+        QCOMPARE(allowed->exitCode(), 0);
+        QVERIFY(!session->isOpen());
+        QVERIFY(m_window->connectPort(m_port, 115200));
+    }
     void helpHasPromptForAi()
     {
         HelpDialog help;
@@ -199,7 +342,8 @@ private slots:
         QVERIFY(prompt);
         const QString text = prompt->toPlainText();
         QVERIFY(!text.contains("{OWSTERM}"));
-        for (const char *name : {"serial_status", "serial_send", "serial_read", "serial_wait", "owsterm"})
+        for (const char *name : {"serial_status", "serial_ports", "serial_connect", "serial_disconnect", "serial_signals", "serial_send",
+                                 "serial_read", "serial_wait", "owsterm"})
             QVERIFY2(text.contains(name), name);
         const QString image = qEnvironmentVariable("OWSERIAL_HELP_SCREENSHOT");
         if (!image.isEmpty())

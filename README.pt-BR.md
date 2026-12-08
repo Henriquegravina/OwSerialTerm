@@ -20,7 +20,9 @@ a **mesma porta ao mesmo tempo**, e você vê tudo o que acontece.
 - Porta, velocidade, bits, paridade e controle de fluxo; DTR, RTS, BREAK;
   reconexão automática quando o adaptador USB volta.
 - Servidor MCP e cliente de linha de comando para IAs e scripts.
-- Você decide o que a IA pode enviar: **Livre**, **Confirmar cada envio**
+- A IA também pode listar portas, conectar, desconectar e acionar DTR, RTS e
+  BREAK.
+- Você decide o que a IA pode fazer: **Livre**, **Confirmar cada ação**
   (padrão) ou **Bloqueado**.
 - Eco do dispositivo pintado com a cor de quem enviou, ou eco local.
 - Interface em inglês e português do Brasil; dá para adicionar outros idiomas.
@@ -58,7 +60,7 @@ Para abrir `/dev/ttyUSB*` e `/dev/ttyACM*`, seu usuário precisa estar no grupo
 
 | Controle        | Função |
 |-----------------|--------|
-| **Envio da IA** | Vale para tudo que chega pela API. A leitura é sempre permitida. No modo de confirmação, um envio sem resposta em 60 s é recusado. |
+| **Acesso da IA** | Vale para envios e mudanças na conexão que chegam pela API. Ler e listar portas é sempre permitido. No modo de confirmação, um pedido sem resposta em 60 s é recusado. |
 | **Eco**         | *Colorir eco do dispositivo* pinta o que o dispositivo devolve; *Eco local* escreve o que foi enviado, para dispositivos sem eco. |
 | **Opções**      | Ajustes da serial e o que Enter e Backspace enviam. |
 | **Dispositivo** | DTR, RTS, BREAK, reconexão e tratamento de LF. |
@@ -84,7 +86,11 @@ claude mcp add --scope user owserial -- "$PWD/build/owsterm" mcp
 
 | Ferramenta      | Função                                              |
 |-----------------|-----------------------------------------------------|
-| `serial_status` | porta, velocidade, permissão de envio               |
+| `serial_status` | porta, ajustes, sinais, permissão                   |
+| `serial_ports`  | lista as portas seriais                             |
+| `serial_connect` | abre uma porta com os ajustes informados           |
+| `serial_disconnect` | fecha a porta                                   |
+| `serial_signals` | aciona DTR e RTS, envia BREAK                      |
 | `serial_send`   | envia texto ou hex e devolve a resposta             |
 | `serial_read`   | lê a saída do dispositivo (com cursor)              |
 | `serial_wait`   | espera uma expressão regular, por exemplo no boot   |
@@ -95,6 +101,13 @@ Outros clientes MCP podem executar o mesmo comando `owsterm mcp` via stdio.
 
 ```sh
 owsterm status
+owsterm ports
+owsterm connect /dev/ttyUSB0 --baud 115200
+owsterm signals --dtr off --rts on    # ou --break
+owsterm signals --sequence 'dtr=off,rts=on,wait=100; rts=off'
+owsterm disconnect
+owsterm send --hex "fe fe 94 e0 03 fd" --hex-output --expect "fe fe e0 .*fd"
+owsterm read --hex-output
 owsterm send "uname -a" --expect '\$ $'
 owsterm send --hex 03                 # Ctrl+C
 owsterm read
@@ -102,8 +115,26 @@ owsterm wait "login:" --timeout 30000
 owsterm send --json "help"            # resposta completa em JSON
 ```
 
-Códigos de saída: `0` ok, `1` erro ou envio negado, `2` uso incorreto,
+As opções vêm antes do `--`, necessário apenas quando o texto ou a expressão
+começa com `-`: `owsterm wait --timeout 10000 -- '--- fim'`.
+
+Um cliente só consegue abrir portas seriais conhecidas pelo sistema, ou a que
+está selecionada na janela. Ele não consegue mudar o seletor **Acesso da IA**.
+
+Códigos de saída: `0` ok, `1` erro ou pedido negado, `2` uso incorreto,
 `3` a expressão esperada não apareceu.
+
+### Sequências de sinais e dados binários
+
+`serial_signals` aceita uma **sequência** de passos (`dtr`, `rts`, `break`,
+`break_ms`, `delay_ms`), aprovada de uma só vez: até 32 passos e 30 s. Se um
+passo falhar ou você bloquear o acesso, DTR e RTS voltam ao estado anterior; se
+a conexão mudar, a sequência para. Os tempos são aproximados (temporizadores do
+sistema e latência do USB).
+
+`serial_send`, `serial_read` e `serial_wait` aceitam `format: "hex"`
+(`--hex-output`): a resposta vem em bytes, como `fe fe e0 94 fb fd`, e as
+expressões regulares valem para essa forma.
 
 ## Idiomas
 

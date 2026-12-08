@@ -20,7 +20,8 @@ the **same port at the same time**, and you see everything that happens.
 - Port, baud rate, data bits, parity, stop bits and flow control; DTR, RTS,
   BREAK; automatic reconnection when a USB adapter comes back.
 - MCP server and command line client for AI tools and scripts.
-- You decide what the AI may send: **Free**, **Confirm each send** (default) or
+- The AI can also list ports, connect, disconnect and drive DTR, RTS and BREAK.
+- You decide what the AI may do: **Free**, **Confirm each action** (default) or
   **Blocked**.
 - Device echo painted with the sender's colour, or local echo.
 - Interface in English and Brazilian Portuguese; more languages can be added.
@@ -57,7 +58,7 @@ To open `/dev/ttyUSB*` and `/dev/ttyACM*`, your user must belong to the
 
 | Control        | Purpose |
 |----------------|---------|
-| **AI sending** | Applies to everything arriving through the API. Reading is always allowed. In confirm mode, a send without an answer within 60 s is refused. |
+| **AI access** | Applies to sending and to connection changes arriving through the API. Reading and listing ports are always allowed. In confirm mode, a request without an answer within 60 s is refused. |
 | **Echo**       | *Colour device echo* paints what the device sends back; *Local echo* writes what was sent, for devices that do not echo. |
 | **Options**    | Serial settings and what Enter and Backspace send. |
 | **Device**     | DTR, RTS, BREAK, reconnection and LF handling. |
@@ -83,7 +84,11 @@ claude mcp add --scope user owserial -- "$PWD/build/owsterm" mcp
 
 | Tool            | Purpose                                            |
 |-----------------|----------------------------------------------------|
-| `serial_status` | port, baud rate, permission to send                |
+| `serial_status` | port, settings, signals, permission                |
+| `serial_ports`  | list serial ports                                  |
+| `serial_connect` | open a port with the given settings               |
+| `serial_disconnect` | close the port                                 |
+| `serial_signals` | set DTR and RTS, send BREAK                       |
 | `serial_send`   | send text or hex and return the answer             |
 | `serial_read`   | read the device output (with a cursor)             |
 | `serial_wait`   | wait for a regular expression, e.g. during boot    |
@@ -94,6 +99,13 @@ Other MCP clients can run the same `owsterm mcp` command over stdio.
 
 ```sh
 owsterm status
+owsterm ports
+owsterm connect /dev/ttyUSB0 --baud 115200
+owsterm signals --dtr off --rts on    # or --break
+owsterm signals --sequence 'dtr=off,rts=on,wait=100; rts=off'
+owsterm disconnect
+owsterm send --hex "fe fe 94 e0 03 fd" --hex-output --expect "fe fe e0 .*fd"
+owsterm read --hex-output
 owsterm send "uname -a" --expect '\$ $'
 owsterm send --hex 03                 # Ctrl+C
 owsterm read
@@ -101,8 +113,26 @@ owsterm wait "login:" --timeout 30000
 owsterm send --json "help"            # full answer as JSON
 ```
 
-Exit codes: `0` ok, `1` error or send denied, `2` wrong usage,
+Options go before `--`, which is only needed when the text or expression starts
+with `-`: `owsterm wait --timeout 10000 -- '--- end'`.
+
+A client can only open serial ports known to the system, or the one selected in
+the window. It cannot change the **AI access** selector.
+
+Exit codes: `0` ok, `1` error or request denied, `2` wrong usage,
 `3` the expected text did not appear.
+
+### Signal sequences and binary data
+
+`serial_signals` accepts a **sequence** of steps (`dtr`, `rts`, `break`,
+`break_ms`, `delay_ms`) approved as a whole: up to 32 steps and 30 s. If a step
+fails or you block the access, DTR and RTS return to their previous state; if the
+connection changes, the sequence stops. Timing is approximate (system timers and
+USB latency).
+
+`serial_send`, `serial_read` and `serial_wait` accept `format: "hex"`
+(`--hex-output`): the answer comes as bytes, such as `fe fe e0 94 fb fd`, and
+regular expressions match that form.
 
 ## Languages
 

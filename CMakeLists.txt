@@ -21,6 +21,7 @@ add_library(owserial_core STATIC
     src/i18n.cpp
     src/mainwindow.cpp
     src/serialsession.cpp
+    src/signalsequence.cpp
     src/terminalview.cpp
     src/textutil.cpp)
 target_include_directories(owserial_core PUBLIC src)
@@ -43,10 +44,12 @@ target_include_directories(owsterm PRIVATE src)
 target_link_libraries(owsterm PRIVATE Qt6::Core Qt6::Network)
 
 owserial_embed_translations(owserialterm)
+qt_add_resources(owserialterm owserialterm_icons data/icons.qrc)
 owserial_embed_translations(owsterm)
 
 install(TARGETS owserialterm owsterm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/owserialterm.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
 
 include(CTest)
 if(BUILD_TESTING)
