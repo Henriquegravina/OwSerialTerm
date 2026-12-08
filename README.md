@@ -5,6 +5,9 @@
 A serial terminal for Linux where you and an AI (Claude Code, for example) use
 the **same port at the same time**, and you see everything that happens.
 
+This program was created with AI (Claude) so that humans and AI can interact with
+each other and better develop and debug serial communications.
+
 ![OwSerialTerm window](docs/screenshot-en.png)
 
 | On screen     | Where it comes from                              |

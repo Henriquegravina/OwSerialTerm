@@ -5,6 +5,9 @@
 Terminal serial para Linux em que você e uma IA (Claude Code, por exemplo) usam
 a **mesma porta ao mesmo tempo**, e você vê tudo o que acontece.
 
+Este é um programa criado com IA (Claude) para humanos e IA interagirem e poderem
+desenvolver e debugar melhor comunicações seriais.
+
 ![Janela do OwSerialTerm](docs/screenshot-pt_BR.png)
 
 | Na tela         | Origem                                          |
