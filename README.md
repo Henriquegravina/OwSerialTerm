@@ -44,7 +44,9 @@ cmake --build build
 ctest --test-dir build        # uses a simulated serial port, your ports are not touched
 ```
 
-Optional install in `~/.local`: `cmake --install build --prefix ~/.local`
+Optional install in `~/.local`: `cmake --install build --prefix ~/.local`. It also
+installs the icon and the launcher, so OwSerialTerm shows up in the KDE menu and
+can be pinned to the taskbar.
 
 To open `/dev/ttyUSB*` and `/dev/ttyACM*`, your user must belong to the
 `dialout` group (`sudo usermod -aG dialout $USER`, then log in again).
@@ -176,8 +178,11 @@ The socket is `$XDG_RUNTIME_DIR/owserialterm.sock` (override with
 | `src/serialsession.*`   | serial port, reconnection, output history |
 | `src/echocolorizer.*`   | colouring by sender                       |
 | `src/controlserver.*`   | local API and send permissions            |
+| `src/signalsequence.*`  | timed DTR/RTS/BREAK sequences             |
 | `src/mainwindow.*`      | interface                                 |
+| `src/helpdialog.*`      | Help window and the prompt for the AI     |
 | `cli/owsterm.cpp`       | command line client and MCP server        |
+| `data/`                 | icon and desktop launcher                 |
 | `translations/`         | one `.ts` file per language               |
 | `tests/`                | unit and end-to-end tests                 |
 
@@ -190,10 +195,15 @@ The socket is `$XDG_RUNTIME_DIR/owserialterm.sock` (override with
 - Only your user can reach the socket, but any of your programs can use it, and
   the sender's name is declared by the client itself.
 - One window at a time serves the API.
+- Only tested against a simulated serial port. BREAK was checked there only;
+  DTR, RTS and signal sequences have not been validated on real hardware. Be
+  careful on devices where these lines have side effects (a radio's PTT or CW
+  key, a board's reset or boot pin) and keep *Confirm* on.
 
 ## License
 
-It uses QTermWidget (GPL-2.0-or-later); the project follows the same license.
+GPL-2.0-or-later, the same license as QTermWidget, which it uses. See the
+[LICENSE](LICENSE) file.
 
 ## Credits
 

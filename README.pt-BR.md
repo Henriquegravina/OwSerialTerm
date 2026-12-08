@@ -46,7 +46,9 @@ cmake --build build
 ctest --test-dir build        # usa uma serial simulada, não toca nas suas portas
 ```
 
-Instalação opcional em `~/.local`: `cmake --install build --prefix ~/.local`
+Instalação opcional em `~/.local`: `cmake --install build --prefix ~/.local`. Ela
+instala também o ícone e o lançador, então o OwSerialTerm aparece no menu do KDE
+e pode ser fixado na barra de tarefas.
 
 Para abrir `/dev/ttyUSB*` e `/dev/ttyACM*`, seu usuário precisa estar no grupo
 `dialout` (`sudo usermod -aG dialout $USER` e entre novamente na sessão).
@@ -180,8 +182,11 @@ O socket fica em `$XDG_RUNTIME_DIR/owserialterm.sock` (mude com
 | `src/serialsession.*`   | porta serial, reconexão, histórico da saída  |
 | `src/echocolorizer.*`   | cores por origem                             |
 | `src/controlserver.*`   | API local e permissões de envio              |
+| `src/signalsequence.*`  | sequências temporizadas de DTR/RTS/BREAK     |
 | `src/mainwindow.*`      | interface                                    |
+| `src/helpdialog.*`      | janela de Ajuda e o prompt para a IA         |
 | `cli/owsterm.cpp`       | cliente de linha de comando e servidor MCP   |
+| `data/`                 | ícone e lançador                             |
 | `translations/`         | um arquivo `.ts` por idioma                  |
 | `tests/`                | testes unitários e de ponta a ponta          |
 
@@ -194,10 +199,15 @@ O socket fica em `$XDG_RUNTIME_DIR/owserialterm.sock` (mude com
 - Só o seu usuário acessa o socket, mas qualquer programa seu pode usá-lo, e o
   nome de quem envia é declarado pelo próprio cliente.
 - Uma janela por vez atende a API.
+- Testado apenas com uma porta serial simulada. O BREAK foi verificado só ali;
+  DTR, RTS e as sequências de sinais não foram validados em hardware real. Tenha
+  cuidado com dispositivos em que essas linhas têm efeito (PTT ou chave CW de um
+  rádio, reset ou boot de uma placa) e mantenha *Confirmar* ligado.
 
 ## Licença
 
-Usa o QTermWidget (GPL-2.0-or-later); o projeto segue a mesma licença.
+GPL-2.0-or-later, a mesma licença do QTermWidget, que ele usa. Veja o arquivo
+[LICENSE](LICENSE).
 
 ## Créditos
 

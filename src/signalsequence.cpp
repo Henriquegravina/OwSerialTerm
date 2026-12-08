@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "signalsequence.h"
 
 SignalSequence::SignalSequence(const QList<SignalStep> &steps, SignalPins pins, QObject *parent)

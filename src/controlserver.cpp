@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "controlserver.h"
 #include "ipc.h"
 #include "textutil.h"

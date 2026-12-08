@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 // Shared by the GUI and the owsterm client: one JSON object per line over a local socket.
 #include <QDir>

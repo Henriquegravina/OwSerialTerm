@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "mainwindow.h"
 #include "helpdialog.h"
 #include "i18n.h"

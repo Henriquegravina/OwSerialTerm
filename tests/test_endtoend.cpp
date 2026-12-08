@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Runs the real window against a pseudo terminal that plays the serial device,
 // and drives it with the owsterm program.
 #include "helpdialog.h"

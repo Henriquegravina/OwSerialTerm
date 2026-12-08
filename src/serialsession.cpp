@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "serialsession.h"
 
 SerialSession::SerialSession(QObject *parent) : QObject(parent)

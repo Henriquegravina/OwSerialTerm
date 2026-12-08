@@ -50,6 +50,7 @@ owserial_embed_translations(owsterm)
 install(TARGETS owserialterm owsterm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/owserialterm.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/owserialterm)
 
 include(CTest)
 if(BUILD_TESTING)

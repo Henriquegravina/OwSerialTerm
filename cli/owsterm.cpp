@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Command line client for OwSerialTerm. "owsterm mcp" runs an MCP server over
 // stdio so that AI tools (Claude Code and others) can use the open serial port.
 #include "i18n.h"
